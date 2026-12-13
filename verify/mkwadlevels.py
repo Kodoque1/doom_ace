@@ -32,7 +32,7 @@ backward-search reason: a single "MTXLEVEL" would resolve to the last WAD loaded
 every depth, i.e. every level would read the deepest level's marker.
 
 Usage:
-    mkwadlevels.py --iwad verify/base/DOOM2.WAD --loader doom_ace/loader/loader.wad \
+    mkwadlevels.py --iwad verify/base/DOOM2.WAD --loader loader/loader.wad \
                    --out verify/levels
 """
 import argparse
@@ -408,7 +408,7 @@ def write_wad(path, lumps):
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--iwad", default="verify/base/DOOM2.WAD")
-    ap.add_argument("--loader", default="doom_ace/loader/loader.wad")
+    ap.add_argument("--loader", default="loader/loader.wad")
     ap.add_argument("--out", default="verify/levels")
     ap.add_argument("--demo", action="store_true",
                     help="one head-on screen per level and the start turned to it (see plant_demo)")

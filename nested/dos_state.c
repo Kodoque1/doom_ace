@@ -502,6 +502,12 @@ void mtx_dos_save_state(mtx_context_t *outgoing)
 	inited[outgoing->depth] = 1;
 }
 
+void mtx_dos_forget(uint8_t depth)
+{
+	if(depth < MTX_MAX_DEPTH)
+		inited[depth] = 0;
+}
+
 void mtx_dos_load_state(mtx_context_t *incoming)
 {
 	uint8_t *s = mtx_slot(incoming->depth);

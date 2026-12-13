@@ -177,6 +177,13 @@ __attribute__((section(".data"))) uint32_t mtx_starts;
 __attribute__((section(".data"))) uint32_t mtx_entry_esp;
 
 static mtx_depth_params_t *mtx_self(void);
+static void mtx_depth_fault(uint32_t kind, const uint8_t *module, const uint8_t *text);
+static void mtx_fault_install(void);
+static uint32_t mtx_fault_policy(void);
+static uint8_t mtx_ring_show(uint8_t d);
+static uint32_t mtx_down_mask(void);
+static void mtx_crash_inject(mtx_depth_params_t *me);
+static void mtx_demo_child(void *arg);
 static void mtx_log(const char *s);
 static uint8_t mtx_glue_depth(void);
 
@@ -1130,6 +1137,10 @@ static void mtx_params_fill(uint8_t d)
 	   depth 0's own block, because a block is a block. */
 	p->key_auth = (uint32_t)(uintptr_t)&mtx_hs.key_state;
 	p->keys = (uint32_t)(uintptr_t)mtx_hs.keys;
+	/* The host's fault service and the crash key's authority, for the same reason
+	   as the frame service and the key authority above. */
+	p->host_fault = mtx_depth_fault;
+	p->crash_auth = (uint32_t)(uintptr_t)&mtx_hs.crash_key;
 }
 
 /* The pool the CALLING code must allocate from. Host code uses the pool of the
@@ -2309,6 +2320,11 @@ static void mtx_engine_boot(void)
 	ops.load_state = mtx_switch_load;
 	mtx_init(bt.depth, &ops, bt.stack_base, bt.stack_bytes);
 
+	/* A crash in a nested depth must not end the program: the CPU-exception half
+	   of that (the error-screen half is in bluescreen()). Before any depth exists,
+	   so every depth's copy of the root's state carries the same pointer. */
+	mtx_fault_install();
+
 	/* Depth 1's own stack slot, for the high-water measurement below and in the
 	   policy: slot d is [base + d*MTX_STACK_SIZE, base + (d+1)*MTX_STACK_SIZE). */
 	mtx_stack_lo = (uint32_t)(uintptr_t)bt.stack_base + MTX_STACK_SIZE;
@@ -2778,6 +2794,12 @@ static void mtx_engine_policy(void)
 	   running frames and handing them back. "Is there anyone to hand a frame to" is
 	   the ring's own question, and from the root the answer is the root itself when
 	   no child exists. */
+	/* Crashed depths: their screens' countdown, and their reboot. A reboot takes
+	   this frame's turn. Before the test below, which is false when every child is
+	   down - and that is exactly when a reboot is most wanted. */
+	if(mtx_fault_policy())
+		return;
+
 	if(mtx_depth() != MTX_ROOT_DEPTH || mtx_ring_next(MTX_ROOT_DEPTH) == MTX_ROOT_DEPTH)
 		return;
 
@@ -3074,8 +3096,8 @@ static void mtx_engine_switch(void)
 	uint32_t live = 0;
 
 	for(dl = 0; dl < MTX_MAX_DEPTH; dl++)
-		if(mtx_alive(dl))
-			live++;
+		if(mtx_alive(dl) || mtx_hs.down[dl])
+			live++;		/* a crashed level keeps its place in the picture */
 	for(dl = 1; dl < MTX_MAX_DEPTH; dl++)
 	{
 		if(!mtx_alive(dl))
@@ -3084,7 +3106,9 @@ static void mtx_engine_switch(void)
 		mtx_hs.params[dl].canvas     = (uint32_t)(uintptr_t)mtx_hs.screens[0];
 		mtx_hs.params[dl].transport  = mtx_hs.transport;
 		mtx_hs.params[dl].screen_src =
-			(uint32_t)(uintptr_t)mtx_hs.screens[mtx_ring_next(dl)];
+			(uint32_t)(uintptr_t)mtx_hs.screens[mtx_ring_show(dl)];
+		mtx_hs.params[dl].down_mask  = mtx_down_mask();
+		mtx_hs.params[dl].fault_seq  = mtx_hs.fault_total;
 	}
 }
 
@@ -3215,7 +3239,8 @@ static void mtx_keys_route(mtx_depth_params_t *me)
  */
 static const uint8_t mtx_glyphs[][8] =
 {
-	/* char, then 7 rows of 5 bits */
+	/* char, then 7 rows of 5 bits. The whole upper case and the punctuation an
+	   error message uses: the crash screen prints the depth's own message. */
 	{'0', 0x0E,0x11,0x13,0x15,0x19,0x11,0x0E},
 	{'1', 0x04,0x0C,0x04,0x04,0x04,0x04,0x0E},
 	{'2', 0x0E,0x11,0x01,0x02,0x04,0x08,0x1F},
@@ -3226,19 +3251,61 @@ static const uint8_t mtx_glyphs[][8] =
 	{'7', 0x1F,0x01,0x02,0x04,0x08,0x08,0x08},
 	{'8', 0x0E,0x11,0x11,0x0E,0x11,0x11,0x0E},
 	{'9', 0x0E,0x11,0x11,0x0F,0x01,0x02,0x0C},
+	{'A', 0x0E,0x11,0x11,0x1F,0x11,0x11,0x11},
+	{'B', 0x1E,0x11,0x11,0x1E,0x11,0x11,0x1E},
+	{'C', 0x0E,0x11,0x10,0x10,0x10,0x11,0x0E},
 	{'D', 0x1C,0x12,0x11,0x11,0x11,0x12,0x1C},
 	{'E', 0x1F,0x10,0x10,0x1E,0x10,0x10,0x1F},
-	{'P', 0x1E,0x11,0x11,0x1E,0x10,0x10,0x10},
-	{'T', 0x1F,0x04,0x04,0x04,0x04,0x04,0x04},
-	{'H', 0x11,0x11,0x11,0x1F,0x11,0x11,0x11},
 	{'F', 0x1F,0x10,0x10,0x1E,0x10,0x10,0x10},
+	{'G', 0x0E,0x11,0x10,0x17,0x11,0x11,0x0F},
+	{'H', 0x11,0x11,0x11,0x1F,0x11,0x11,0x11},
+	{'I', 0x0E,0x04,0x04,0x04,0x04,0x04,0x0E},
+	{'J', 0x07,0x02,0x02,0x02,0x02,0x12,0x0C},
+	{'K', 0x11,0x12,0x14,0x18,0x14,0x12,0x11},
+	{'L', 0x10,0x10,0x10,0x10,0x10,0x10,0x1F},
+	{'M', 0x11,0x1B,0x15,0x15,0x11,0x11,0x11},
+	{'N', 0x11,0x11,0x19,0x15,0x13,0x11,0x11},
+	{'O', 0x0E,0x11,0x11,0x11,0x11,0x11,0x0E},
+	{'P', 0x1E,0x11,0x11,0x1E,0x10,0x10,0x10},
+	{'Q', 0x0E,0x11,0x11,0x11,0x15,0x12,0x0D},
+	{'R', 0x1E,0x11,0x11,0x1E,0x14,0x12,0x11},
 	{'S', 0x0F,0x10,0x10,0x0E,0x01,0x01,0x1E},
+	{'T', 0x1F,0x04,0x04,0x04,0x04,0x04,0x04},
+	{'U', 0x11,0x11,0x11,0x11,0x11,0x11,0x0E},
+	{'V', 0x11,0x11,0x11,0x11,0x11,0x0A,0x04},
+	{'W', 0x11,0x11,0x11,0x15,0x15,0x15,0x0A},
+	{'X', 0x11,0x11,0x0A,0x04,0x0A,0x11,0x11},
+	{'Y', 0x11,0x11,0x11,0x0A,0x04,0x04,0x04},
+	{'Z', 0x1F,0x01,0x02,0x04,0x08,0x10,0x1F},
+	{':', 0x00,0x0C,0x0C,0x00,0x0C,0x0C,0x00},
+	{'.', 0x00,0x00,0x00,0x00,0x00,0x0C,0x0C},
+	{',', 0x00,0x00,0x00,0x00,0x0C,0x04,0x08},
+	{'-', 0x00,0x00,0x00,0x1F,0x00,0x00,0x00},
+	{'!', 0x04,0x04,0x04,0x04,0x04,0x00,0x04},
+	{'?', 0x0E,0x11,0x01,0x02,0x04,0x00,0x04},
+	{'/', 0x01,0x01,0x02,0x04,0x08,0x10,0x10},
+	{'(', 0x02,0x04,0x08,0x08,0x08,0x04,0x02},
+	{')', 0x08,0x04,0x02,0x02,0x02,0x04,0x08},
+	{'\'', 0x04,0x04,0x08,0x00,0x00,0x00,0x00},
+	{'_', 0x00,0x00,0x00,0x00,0x00,0x00,0x1F},
+	{'%', 0x18,0x19,0x02,0x04,0x08,0x13,0x03},
+	{'=', 0x00,0x00,0x1F,0x00,0x1F,0x00,0x00},
+	{'[', 0x0E,0x08,0x08,0x08,0x08,0x08,0x0E},
+	{']', 0x0E,0x02,0x02,0x02,0x02,0x02,0x0E},
+	{'#', 0x0A,0x0A,0x1F,0x0A,0x1F,0x0A,0x0A},
+	{'+', 0x00,0x04,0x04,0x1F,0x04,0x04,0x00},
+	{'<', 0x02,0x04,0x08,0x10,0x08,0x04,0x02},
+	{'>', 0x08,0x04,0x02,0x01,0x02,0x04,0x08},
+	{'"', 0x0A,0x0A,0x00,0x00,0x00,0x00,0x00},
+	{'*', 0x00,0x04,0x15,0x0E,0x15,0x04,0x00},
 };
 
 #define MTX_COL_WHITE   4u	/* PLAYPAL indices, read from DOOM2.WAD */
 #define MTX_COL_BLACK   0u
 #define MTX_COL_YELLOW  231u
 #define MTX_COL_GREY    97u
+#define MTX_COL_BLUE    200u	/* PLAYPAL: pure blue */
+#define MTX_COL_RED     176u	/* PLAYPAL: bright red */
 
 static void mtx_rect(uint8_t *fb, uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint8_t c)
 {
@@ -3254,9 +3321,12 @@ static void mtx_text(uint8_t *fb, uint32_t x, uint32_t y, const char *t, uint32_
 	for(; *t; t++, x += 6u * sc)
 	{
 		uint32_t g, r, b;
+		uint8_t ch = (uint8_t)*t;
 
+		if(ch >= 'a' && ch <= 'z')
+			ch = (uint8_t)(ch - 'a' + 'A');
 		for(g = 0; g < sizeof(mtx_glyphs) / sizeof(mtx_glyphs[0]); g++)
-			if(mtx_glyphs[g][0] == (uint8_t)*t)
+			if(mtx_glyphs[g][0] == ch)
 				break;
 		if(g == sizeof(mtx_glyphs) / sizeof(mtx_glyphs[0]))
 			continue;			/* a space, or a glyph we do not have */
@@ -3284,7 +3354,7 @@ static void mtx_badge(mtx_depth_params_t *me)
 		ring = me->ring;
 	else
 		for(i = 0; i < MTX_MAX_DEPTH; i++)
-			if(mtx_alive((uint8_t)i))
+			if(mtx_alive((uint8_t)i) || mtx_hs.down[i])
 				ring = i + 1u;
 	if(ring < 1u || ring > MTX_MAX_DEPTH)
 		ring = 1u;
@@ -3309,7 +3379,8 @@ static void mtx_badge(mtx_depth_params_t *me)
 
 	for(i = 0; i < ring; i++)
 	{
-		uint8_t c = (i == d) ? MTX_COL_YELLOW : MTX_COL_GREY;
+		uint32_t down = me ? (me->down_mask >> i) & 1u : mtx_hs.down[i];
+		uint8_t c = (i == d) ? MTX_COL_YELLOW : down ? MTX_COL_RED : MTX_COL_GREY;
 
 		mtx_rect(fb, x0 + 6u + i * 10u, y0 + 24u, 7u, 7u, c);
 		if(i != d)
@@ -3425,6 +3496,442 @@ static void mtx_vtime(mtx_depth_params_t *me)
 	mtx_vt_calls = 0;
 }
 
+/*
+ * ============================================================================
+ * FAULT CONTAINMENT: one Doom crashing must not take the others with it.
+ * ============================================================================
+ *
+ * Every depth is a whole copy of the engine, and every copy has the engine's own
+ * way of dying: a fatal error (Doom's I_Error, or ACE's engine_error on top of it)
+ * ends in bluescreen(), which exits to DOS - and DOS has one process, so the exit
+ * takes every depth with it. A CPU exception is the same story through the DPMI
+ * host's default handler. The host now owns both exits for a NESTED depth:
+ *
+ *   - the error screen: bluescreen() in every copy asks mtx_engine_fault_soft()
+ *     first. In a nested depth that calls the host's service through the
+ *     parameter block, and does not come back.
+ *   - CPU exceptions (#DE, #UD, #GP, #PF): DPMI exception handlers in the root's
+ *     image (asm.S, mtx_exc_*). When a nested depth was running, the handler
+ *     rewrites the exception frame so the "return" lands in mtx_exc_landing on a
+ *     clean stack of that depth; the root's own faults go to the handler that was
+ *     there before, unchanged.
+ *
+ * Either way the host then takes the depth OUT OF THE RING (mtx_fault_away: it is
+ * marked finished, so nothing schedules it, transports into it or counts it live),
+ * paints a blue screen into its framebuffer - which is exactly the picture the
+ * previous level's screen-walls show, and the whole screen if the viewer was in
+ * it - and hands the machine to the next depth. A few seconds later, from the
+ * root, the depth is booted again from nothing: a fresh stack, a forgotten
+ * snapshot (it seeds from the root again, as at its first entry), an empty raw
+ * pool, a fresh copy of the engine image. A depth that keeps crashing before it
+ * has run for a while waits twice as long each time, and is left down after
+ * MTX_FAULT_MAX_STREAK crashes in a row.
+ *
+ * What it does NOT contain: the root. The root is the host - it owns the
+ * hardware, the arena and the scheduler - so its faults end the program as they
+ * always did. And a fault in host code while a depth is loaded (the switch
+ * itself) is reported as that depth's: the stack the host was running on is the
+ * depth's, and so is the state it would leave behind.
+ */
+#define MTX_FAULT_ERROR       1u	/* fatal error: I_Error / engine_error */
+#define MTX_FAULT_EXC         2u	/* CPU exception */
+#define MTX_CRASH_KEY         'k'	/* crashes the Doom the viewer is in */
+#define MTX_FAULT_RESPAWN     55u	/* BIOS ticks before a reboot: ~3 s */
+#define MTX_FAULT_STABLE      140u	/* frames a depth must run to reset its streak */
+#define MTX_FAULT_MAX_STREAK  4u
+
+/* The one pointer the exception stubs reach the host's scratch through. .data on
+   purpose: written once at boot, before any depth exists, so every depth's copy
+   of the root's .data carries the same value. */
+__attribute__((section(".data"))) uint32_t mtx_exc_ptr;
+
+/* asm.S addresses mtx_hs.exc by fixed offsets: keep them true. */
+#define MTX_EXC_OFF(f) (__builtin_offsetof(mtx_host_state_t, exc.f) - \
+                        __builtin_offsetof(mtx_host_state_t, exc))
+_Static_assert(MTX_EXC_OFF(armed) == 0 && MTX_EXC_OFF(cur_addr) == 4 &&
+               MTX_EXC_OFF(idx) == 8 && MTX_EXC_OFF(eip) == 12 &&
+               MTX_EXC_OFF(err) == 16 && MTX_EXC_OFF(esp) == 20 &&
+               MTX_EXC_OFF(landing) == 24 && MTX_EXC_OFF(land_esp) == 28 &&
+               MTX_EXC_OFF(old_off) == 76 && MTX_EXC_OFF(old_sel) == 92 &&
+               MTX_EXC_OFF(hits) == 108 && MTX_MAX_DEPTH == 12,
+               "mtx_hs.exc layout no longer matches asm.S");
+_Static_assert(sizeof(mtx_hs.cur) == 1, "asm.S reads mtx_hs.cur as a byte");
+
+extern void mtx_exc_h0(void), mtx_exc_h6(void), mtx_exc_hd(void), mtx_exc_he(void);
+extern void mtx_exc_landing(void);
+
+static const uint8_t mtx_exc_vec[4] = {0x00, 0x06, 0x0D, 0x0E};
+static const char *const mtx_exc_name[4] =
+{
+	"DIVIDE ERROR (#DE)", "INVALID OPCODE (#UD)",
+	"GENERAL PROTECTION FAULT (#GP)", "PAGE FAULT (#PF)",
+};
+
+/* DPMI 0.9, function 0202h/0203h: get/set a processor exception handler. */
+static int mtx_dpmi_exc(uint32_t fn, uint8_t vec, uint32_t *sel, uint32_t *off)
+{
+	uint32_t a = fn, c = *sel, d = *off, flags;
+
+	__asm__ __volatile__("int $0x31\n\tpushf\n\tpop %3"
+	                     : "+a"(a), "+c"(c), "+d"(d), "=r"(flags)
+	                     : "b"((uint32_t)vec)
+	                     : "cc", "memory");
+	*sel = c & 0xFFFFu;
+	*off = d;
+	return (flags & 1u) ? -1 : 0;
+}
+
+static void mtx_fault_install(void)
+{
+	void (*const h[4])(void) = {mtx_exc_h0, mtx_exc_h6, mtx_exc_hd, mtx_exc_he};
+	uint8_t buf[176];
+	uint32_t cs, i, d;
+
+	__asm__ __volatile__("mov %%cs, %0" : "=r"(cs));
+	cs &= 0xFFFFu;
+
+	mtx_hs.exc.cur_addr = (uint32_t)(uintptr_t)&mtx_hs.cur;
+	mtx_hs.exc.landing  = (uint32_t)(uintptr_t)mtx_exc_landing;
+	for(d = 1; d < MTX_MAX_DEPTH; d++)
+		if(mtx_hs.stack_pool && d < mtx_hs.max)
+			/* the top of the depth's own stack slot, less a margin: the depth is
+			   abandoned anyway, and the fault may have been its stack running out */
+			mtx_hs.exc.land_esp[d] = ((uint32_t)(uintptr_t)
+				(mtx_hs.stack_pool + (d + 1u) * mtx_hs.slot_words) - 256u) & ~15u;
+	mtx_exc_ptr = (uint32_t)(uintptr_t)&mtx_hs.exc;
+
+	for(i = 0; i < 4u; i++)
+	{
+		uint32_t osel = 0, ooff = 0, nsel = cs, noff = (uint32_t)(uintptr_t)h[i];
+		int r = mtx_dpmi_exc(0x0202u, mtx_exc_vec[i], &osel, &ooff);
+
+		if(r == 0)
+		{
+			mtx_hs.exc.old_sel[i] = osel;
+			mtx_hs.exc.old_off[i] = ooff;
+			r = mtx_dpmi_exc(0x0203u, mtx_exc_vec[i], &nsel, &noff);
+		}
+		doom_sprintf(buf, (const uint8_t *)
+		             "[MTX] fault: exception %02Xh handler %s (was %04X:%08X)\n",
+		             (uint32_t)mtx_exc_vec[i], r == 0 ? "installed" : "REFUSED by DPMI",
+		             osel, ooff);
+		mtx_log((const char *)buf);
+	}
+	mtx_hs.exc.armed = 1;
+}
+
+/* The crash screen, painted into the dead depth's own framebuffer - which is what
+   the screen-walls that showed it keep showing, so the crash is visible inside
+   the levels that survived it. Repainted every host frame for the countdown. */
+static void mtx_fault_screen(uint8_t d)
+{
+	uint8_t *fb = (uint8_t *)mtx_hs.screens[d];
+	char line[64];
+	const uint8_t *t = mtx_hs.fault_text[d];
+	uint32_t y, n, left;
+
+	if(!fb)
+		return;
+
+	mtx_rect(fb, 0, 0, SCREENWIDTH, SCREENHEIGHT, MTX_COL_BLUE);
+
+	doom_sprintf((uint8_t *)line, (const uint8_t *)" DEPTH %u ", (uint32_t)d);
+	n = (uint32_t)strlen(line);
+	mtx_rect(fb, 160u - n * 6u - 2u, 14u, n * 12u + 2u, 18u, MTX_COL_WHITE);
+	mtx_text(fb, 160u - n * 6u, 16u, line, 2u, MTX_COL_BLUE);
+
+	mtx_text(fb, 16u, 44u, "THIS DOOM HAS CRASHED.", 1u, MTX_COL_WHITE);
+	mtx_text(fb, 16u, 54u, "THE OTHERS IN THE RING ARE STILL RUNNING.", 1u, MTX_COL_WHITE);
+
+	if(mtx_hs.fault_kind[d] == MTX_FAULT_EXC)
+		doom_sprintf((uint8_t *)line, (const uint8_t *)"CPU EXCEPTION");
+	else
+		doom_sprintf((uint8_t *)line, (const uint8_t *)"FATAL ERROR IN %s",
+		             mtx_hs.fault_module[d][0] ? mtx_hs.fault_module[d]
+		                                       : (const uint8_t *)"IDTECH1");
+	mtx_text(fb, 16u, 76u, line, 1u, MTX_COL_WHITE);
+
+	/* the message itself, wrapped at 48 columns, three lines at most */
+	for(y = 90u; *t && y < 90u + 3u * 11u; y += 11u)
+	{
+		for(n = 0; n < 48u && t[n] && t[n] != '\n'; n++)
+			line[n] = (char)t[n];
+		line[n] = 0;
+		mtx_text(fb, 16u, y, line, 1u, MTX_COL_WHITE);
+		t += n;
+		if(*t == '\n')
+			t++;
+	}
+
+	if(mtx_hs.gave_up[d])
+		doom_sprintf((uint8_t *)line, (const uint8_t *)"%u CRASHES IN A ROW: LEFT DOWN",
+		             (uint32_t)mtx_hs.streak[d]);
+	else
+	{
+		left = mtx_hs.respawn_at[d] - *(volatile uint32_t *)(uintptr_t)0x46cu;
+		if((int32_t)left < 0)
+			left = 0;
+		left = (left * 10u + 181u) / 182u;		/* BIOS ticks -> seconds, rounded up */
+		if(left)
+			doom_sprintf((uint8_t *)line, (const uint8_t *)"REBOOTING IN %u", left);
+		else
+			doom_sprintf((uint8_t *)line, (const uint8_t *)"REBOOTING...");
+	}
+	mtx_text(fb, 16u, 150u, line, 2u, MTX_COL_WHITE);
+
+	doom_sprintf((uint8_t *)line, (const uint8_t *)"CRASH %u OF THIS DEPTH, %u IN THE RING",
+	             mtx_hs.fault_count[d], mtx_hs.fault_total);
+	mtx_text(fb, 16u, 182u, line, 1u, MTX_COL_WHITE);
+}
+
+static void mtx_fault_copy(uint8_t *dst, const uint8_t *src, uint32_t cap)
+{
+	uint32_t i = 0;
+
+	if(src)
+		for(; i + 1u < cap && src[i]; i++)
+			dst[i] = src[i];
+	dst[i] = 0;
+}
+
+/*
+ * THE HOST'S FAULT SERVICE. Runs on the crashed depth's stack, with the crashed
+ * depth's state loaded - like the frame service, it is host code reached through
+ * the parameter block - and never returns.
+ */
+static void mtx_depth_fault(uint32_t kind, const uint8_t *module, const uint8_t *text)
+{
+	uint8_t buf[224];
+	uint8_t d = mtx_depth();
+	uint8_t next;
+	uint32_t frames, delay;
+
+	if(d == MTX_ROOT_DEPTH || d >= MTX_MAX_DEPTH)
+		return;			/* the root dies the old way: its caller carries on */
+
+	frames = mtx_hs.params[d].frames;
+	mtx_hs.fault_kind[d]   = kind;
+	mtx_hs.fault_frames[d] = frames;
+	mtx_hs.fault_bios[d]   = *(volatile uint32_t *)(uintptr_t)0x46cu;
+	mtx_hs.fault_count[d]++;
+	mtx_hs.fault_total++;
+	mtx_fault_copy(mtx_hs.fault_module[d], module, sizeof(mtx_hs.fault_module[d]));
+	mtx_fault_copy(mtx_hs.fault_text[d], text, sizeof(mtx_hs.fault_text[d]));
+
+	/* A depth that dies before it has run for a while is likely to die again the
+	   same way: wait twice as long each time, and stop after a few. */
+	if(frames < MTX_FAULT_STABLE)
+		mtx_hs.streak[d]++;
+	else
+		mtx_hs.streak[d] = 1;
+	delay = MTX_FAULT_RESPAWN << (mtx_hs.streak[d] - 1u);
+	mtx_hs.respawn_at[d] = mtx_hs.fault_bios[d] + delay;
+	mtx_hs.gave_up[d] = mtx_hs.streak[d] > MTX_FAULT_MAX_STREAK;
+	mtx_hs.down[d] = 1;
+
+	doom_sprintf(buf, (const uint8_t *)
+	             "[MTX] FAULT depth %u at its frame %u (host frame %u): %s [%s] %s - "
+	             "%s\n",
+	             (uint32_t)d, frames, mtx_frame_no,
+	             kind == MTX_FAULT_EXC ? "cpu exception" : "fatal error",
+	             mtx_hs.fault_module[d], mtx_hs.fault_text[d],
+	             mtx_hs.gave_up[d] ? "too many in a row, left down"
+	                               : "out of the ring, reboot scheduled");
+	mtx_log((const char *)buf);
+
+	mtx_fault_screen(d);
+
+	/* Who gets the machine: the scheduler's own answer, which already skips a
+	   depth the viewer is in when that depth is the one asking. */
+	next = mtx_sched_next(d);
+	if(next == d || !mtx_alive(next))
+		next = MTX_ROOT_DEPTH;
+	mtx_fault_away(next);		/* never returns */
+}
+
+/* Reached from mtx_exc_landing (asm.S), on the dead depth's landing stack. */
+void mtx_exc_landed(void)
+{
+	uint8_t msg[72];
+	uint32_t i = mtx_hs.exc.idx & 3u;
+
+	doom_sprintf(msg, (const uint8_t *)"%s\nAT EIP %08X, ERROR CODE %X\nESP WAS %08X",
+	             mtx_exc_name[i], mtx_hs.exc.eip, mtx_hs.exc.err, mtx_hs.exc.esp);
+	mtx_depth_fault(MTX_FAULT_EXC, (const uint8_t *)"CPU", msg);
+	for(;;) { }
+}
+
+/* Called first thing by bluescreen() in EVERY copy of the engine. Returns only in
+   the root (or before the host exists), where the error screen goes on as it
+   always did. */
+void mtx_engine_fault_soft(const uint8_t *module, const uint8_t *text)
+{
+	mtx_depth_params_t *me = mtx_self();
+
+	if(me && me->depth != MTX_ROOT_DEPTH && me->host_fault)
+		me->host_fault(MTX_FAULT_ERROR, module, text);
+}
+
+/* Which level a depth's screen-walls show: the next one round the ring that is
+   alive OR down. A crashed level stays in the ring's picture - as its blue
+   screen - while it is out of the ring's schedule. */
+static uint8_t mtx_ring_show(uint8_t d)
+{
+	uint8_t k;
+
+	for(k = 1; k < MTX_MAX_DEPTH; k++)
+	{
+		uint8_t c = (uint8_t)((d + k) % MTX_MAX_DEPTH);
+
+		if(mtx_alive(c) || mtx_hs.down[c])
+			return c;
+	}
+	return d;
+}
+
+static uint32_t mtx_down_mask(void)
+{
+	uint32_t m = 0, d;
+
+	for(d = 1; d < MTX_MAX_DEPTH; d++)
+		if(mtx_hs.down[d])
+			m |= 1u << d;
+	return m;
+}
+
+/*
+ * The host's side, once per root frame: keep the crash screens' countdown
+ * current, and boot a crashed depth again when its time has come. Returns 1 when
+ * it has asked for a switch into a reborn depth - the root's frame boundary then
+ * enters it, from the root's context, exactly the way the ring's boot did.
+ */
+static uint32_t mtx_fault_policy(void)
+{
+	uint32_t bios = *(volatile uint32_t *)(uintptr_t)0x46cu;
+	uint8_t d;
+
+	if(mtx_depth() != MTX_ROOT_DEPTH)
+		return 0;
+
+	for(d = 1; d < MTX_MAX_DEPTH; d++)
+	{
+		if(!mtx_hs.down[d])
+			continue;
+
+		mtx_fault_screen(d);
+
+		if(mtx_hs.gave_up[d] || (int32_t)(bios - mtx_hs.respawn_at[d]) < 0)
+			continue;
+		/* Boot where the ring first booted: a level on screen, no menu. The new
+		   instance starts as a copy of the root's state and re-runs Doom's startup
+		   over it, which is what it did the first time too. */
+		if(gamestate != GS_LEVEL || menuactive)
+			continue;
+
+		mtx_raw_reset(&mtx_hs.raw[d]);
+		mtx_dos_forget(d);
+		memset(&mtx_hs.params[d], 0, sizeof(mtx_hs.params[d]));
+		mtx_hs.slice_seen[d] = 0;
+
+		if(mtx_respawn(d, mtx_demo_child, (void *)(uintptr_t)d) != MTX_OK)
+		{
+			mtx_log("[MTX] fault: respawn refused by the scheduler; left down\n");
+			mtx_hs.gave_up[d] = 1;
+			continue;
+		}
+		mtx_hs.down[d] = 0;
+		mtx_hs.reboots++;
+
+		{
+			uint8_t buf[144];
+
+			doom_sprintf(buf, (const uint8_t *)
+			             "[MTX] REBOOT depth %u at host frame %u, %u ticks after its "
+			             "crash (reboot %u)\n",
+			             (uint32_t)d, mtx_frame_no, bios - mtx_hs.fault_bios[d],
+			             mtx_hs.reboots);
+			mtx_log((const char *)buf);
+		}
+
+		mtx_request_switch(d);
+		return 1;
+	}
+	return 0;
+}
+
+/*
+ * Making a depth crash on purpose, so the containment can be seen and tested.
+ *
+ * The crash key ('K') crashes the depth the viewer is in, if it is a nested one,
+ * cycling through the kinds below with each crash the ring has had. On the command
+ * line, `-mtxfault <depth> <frame> <kind>` crashes that depth at that frame of its
+ * own, once per boot - kind is e (fatal error), u (invalid opcode), z (divide by
+ * zero) or g (general protection fault) - which is what the verify/ harness uses.
+ */
+static uint32_t mtx_parse_u(const uint8_t *s)
+{
+	uint32_t v = 0;
+
+	while(s && *s >= '0' && *s <= '9')
+		v = v * 10u + (uint32_t)(*s++ - '0');
+	return v;
+}
+
+static void __attribute__((noinline)) mtx_crash_now(uint32_t kind, uint32_t d)
+{
+	uint8_t buf[96];
+
+	doom_sprintf(buf, (const uint8_t *)"[MTX] depth %u: crashing on purpose (kind %c)\n",
+	             d, (uint32_t)kind);
+	mtx_log((const char *)buf);
+
+	switch(kind)
+	{
+		case 'u':
+			__asm__ __volatile__("ud2");
+			break;
+		case 'z':
+			__asm__ __volatile__("xor %%ecx, %%ecx\n\tmov $1, %%eax\n\txor %%edx, %%edx\n\t"
+			                     "div %%ecx" ::: "eax", "ecx", "edx", "cc");
+			break;
+		case 'g':
+			/* a selector past the end of every descriptor table */
+			__asm__ __volatile__("mov $0xFFF8, %%eax\n\tmov %%ax, %%fs" ::: "eax");
+			break;
+		default:
+			engine_error("MTX", "Crash requested in depth %u. Nothing is wrong with it.", d);
+	}
+	engine_error("MTX", "The CPU did not fault (kind %c) in depth %u.", kind, d);
+}
+
+static void mtx_crash_inject(mtx_depth_params_t *me)
+{
+	static const uint8_t kinds[4] = {'e', 'u', 'z', 'g'};
+	uint32_t arg;
+
+	/* the command line: once, at a frame of this depth's own */
+	arg = M_CheckParm((uint8_t *)"-mtxfault");
+	if(arg && arg + 3u < (uint32_t)myargc
+	   && mtx_parse_u(myargv[arg + 1u]) == me->depth
+	   && mtx_parse_u(myargv[arg + 2u]) == me->frames)
+		mtx_crash_now(myargv[arg + 3u][0], me->depth);
+
+	/* the key, from one authority word in host memory: a held key is one crash,
+	   also across the reboot (the new instance starts with its own key copies) */
+	if(me->crash_auth)
+	{
+		uint32_t *auth = (uint32_t *)(uintptr_t)me->crash_auth;
+		uint32_t down = gamekeydown[MTX_CRASH_KEY] ? 1u : 0u;
+
+		if(down != *auth)
+		{
+			*auth = down;
+			if(down && me->transport == me->depth)
+				mtx_crash_now(kinds[me->fault_seq & 3u], me->depth);
+		}
+	}
+}
+
 /* Single entry point for the frame path (engine/vesa.c). Same call convention as
    the function that calls it, so it is safe inside swap_buffers(). */
 void MTX_FRAME_TICK_ABI mtx_engine_frame(void)
@@ -3470,6 +3977,7 @@ void MTX_FRAME_TICK_ABI mtx_engine_frame(void)
 			mtx_esp_probe((const uint8_t *)"frame_hook");
 
 		mtx_engine_self_check(me);
+		mtx_crash_inject(me);
 
 		/* The HOST owns the presentation. This depth blits from whatever buffer the
 		   host named - its own copy of the code, so it can do it itself, and no

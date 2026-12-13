@@ -101,6 +101,24 @@ void    *mtx_state(void);            /* current depth's opaque DOS payload */
    already-finished slot, so a caller does not keep requesting a dead depth. */
 int      mtx_alive(uint8_t depth);
 
+/*
+ * FAULT CONTAINMENT.
+ *
+ * mtx_fault_away: the CURRENT depth has crashed. Mark it finished - so mtx_alive
+ * says no and nothing schedules it again - and hand the machine to `next`. Never
+ * returns: the crashed depth's stack is abandoned where it stands, and nobody
+ * switches back to a finished slot. The root cannot fault away (it is the host);
+ * calling this from the root, or with a `next` that is not live, returns
+ * MTX_EBADSLOT and changes nothing.
+ *
+ * mtx_respawn: give a finished, non-root slot a fresh stack and a new entry,
+ * WITHOUT switching to it. The next switch into the slot starts `entry(arg)` on
+ * that stack, exactly like a push. The caller is responsible for the slot's other
+ * resources (its snapshot, heap, pools): the scheduler only owns the stack.
+ */
+int      mtx_fault_away(uint8_t next);
+int      mtx_respawn(uint8_t depth, mtx_entry_t entry, void *arg);
+
 /* Diagnostics: saved stack pointer of a suspended depth (NULL if none). */
 void    *mtx_debug_esp(uint8_t depth);
 /* Diagnostics: the save/load table the scheduler will actually call. */

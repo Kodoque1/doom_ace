@@ -19,12 +19,12 @@
 #      so the second press could not be a leading edge)
 #   4. any illegal read or DYNX86
 set -u
-cd "${MTX_ROOT:-$HOME/Documents/recursive_doom}"
+cd "${MTX_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 for p in $(pgrep dosbox); do kill -9 $p 2>/dev/null; done
 
 echo "=== rebuild (abort on failure: a stale binary makes the run meaningless) ==="
-make -C doom_ace/engine build 2>&1 | tail -1 || exit 1
-make -C doom_ace/loader 2>&1 | tail -1 || exit 1
+make -C engine build 2>&1 | tail -1 || exit 1
+make -C loader 2>&1 | tail -1 || exit 1
 python3 verify/mkwadlevels.py 2>&1 | tail -1 || exit 1
 
 D="$PWD/verify/keytest"
@@ -34,7 +34,7 @@ cp verify/levels/level0.wad verify/levels/level1.wad verify/levels/level2.wad "$
 ln -sf "$PWD/verify/after/DOOM2.EXE" "$D/DOOM2.EXE"
 ln -sf "$PWD/verify/after/DOOM2.WAD" "$D/DOOM2.WAD"
 
-DB="$HOME/Downloads/dosbox-staging-linux-x86_64-0.83.0-7b400/dosbox"
+DB="${MTX_DOSBOX:-$(command -v dosbox || echo "$HOME/Downloads/dosbox-staging-linux-x86_64-0.83.0-7b400/dosbox")}"
 DISP=":$((RANDOM%40+150))"
 
 cat > "$D/run.conf" <<EOF

@@ -75,6 +75,12 @@ void mtx_raw_init(mtx_raw_t *p, void *mem, uint32_t size)
 	p->invalid = 0;
 }
 
+void mtx_raw_reset(mtx_raw_t *p)
+{
+	if(p)
+		mtx_raw_init(p, p->base, p->size);	/* base is already aligned: no skip */
+}
+
 __attribute__((optimize("no-tree-loop-distribute-patterns")))
 static void raw_copy(uint8_t *dst, const uint8_t *src, uint32_t n)
 {

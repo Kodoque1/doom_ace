@@ -13,7 +13,7 @@
 # depth are the cuts. The ring diagram takes one frame from the middle of each of the
 # first three stays. --cut re-cuts an existing recording without re-recording it.
 set -u
-ROOT="${MTX_ROOT:-$HOME/Documents/recursive_doom}"; V="$ROOT/verify"
+ROOT="${MTX_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"; V="$ROOT/verify"
 OUT="${1:-$V/matryoshka-ring.mp4}"; W="$V/rec-demo/cut"
 if [ "${2:-}" != "--cut" ]; then
   MTX_LEVELARGS=--demo MTX_DOOMARGS=-nomonsters MTX_STEPS="Left:0.12 Right:0.24 Left:0.24 Right:0.12" \

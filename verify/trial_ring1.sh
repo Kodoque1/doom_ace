@@ -7,12 +7,12 @@
 # move it. The baseline is the two-depth run from before the change (20 MiB, canvas
 # rule). Only the plan line and addresses are allowed to differ.
 set -u
-cd "${MTX_ROOT:-$HOME/Documents/recursive_doom}"
+cd "${MTX_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 for p in $(pgrep dosbox); do kill -9 $p 2>/dev/null; done
 
 echo "=== rebuild engine + exploit WAD ==="
-make -C doom_ace/engine build 2>&1 | tail -3
-make -C doom_ace/loader 2>&1 | tail -3
+make -C engine build 2>&1 | tail -3
+make -C loader 2>&1 | tail -3
 python3 verify/mkwadlevels.py | tail -2
 cp verify/levels/level0.wad verify/base/
 

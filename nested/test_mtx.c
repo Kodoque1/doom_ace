@@ -1180,6 +1180,67 @@ static int test15(void)
 	return ok;
 }
 
+/* --------------------------- test 16: a depth faults, the ring survives --- */
+/* A ring the way the engine builds it: the root pushes two SIBLINGS, each hands
+   the machine back to the root, and the root deals turns. Depth 2 crashes on its
+   second turn. The ring must route around it, the other child must keep its own
+   state, and a respawned depth 2 must start from its entry again - fresh, not
+   resumed where it died. */
+static int t16_n1, t16_n2, t16_gen;
+static void t16_one(void *a)
+{
+	(void)a;
+	for(;;) { t16_n1++; t('a'); mtx_switch_to(MTX_ROOT_DEPTH); }
+}
+static void t16_two(void *a)
+{
+	int mine = 0;
+	t16_gen = (int)(uintptr_t)a;
+	for(;;)
+	{
+		mine++; t16_n2++; t((char)('0' + t16_gen));
+		if(t16_gen == 1 && mine == 2)
+		{
+			t('X');				/* the crash */
+			mtx_fault_away(MTX_ROOT_DEPTH);
+			t('!');				/* must never run */
+		}
+		mtx_switch_to(MTX_ROOT_DEPTH);
+	}
+}
+static int test16(void)
+{
+	int ok = 1, turn;
+
+	mtx_init(4, 0, 0, 0);
+	tr_reset();
+	t16_n1 = t16_n2 = t16_gen = 0;
+
+	ok &= mtx_fault_away(1) == MTX_EBADSLOT;		/* the root cannot fault away */
+	mtx_push(t16_one, 0);
+	mtx_push(t16_two, (void *)(uintptr_t)1);
+	ok &= mtx_respawn(2, t16_two, 0) == MTX_EBADSLOT;	/* not while it is live */
+
+	for(turn = 0; turn < 6; turn++)
+		if(mtx_alive((uint8_t)(1 + (turn & 1))))
+			mtx_switch_to((uint8_t)(1 + (turn & 1)));
+	/* pushes: a 1; turns: a 1X (crash), then only depth 1 runs */
+	ok &= tr_eq("a1a1Xaa");
+	ok &= !mtx_alive(2) && mtx_alive(1);
+
+	ok &= mtx_respawn(2, t16_two, (void *)(uintptr_t)2) == MTX_OK;
+	ok &= mtx_alive(2);
+	tr_reset();
+	mtx_switch_to(2);					/* starts at its entry */
+	mtx_switch_to(1);
+	mtx_switch_to(2);
+	ok &= tr_eq("2a2") && t16_gen == 2;
+	ok &= t16_n1 == 5;					/* depth 1 kept its own count */
+
+	mtx_init(MTX_MAX_DEPTH, 0, 0, 0);
+	return ok;
+}
+
 /* ------------------------------------------------------------------- main */
 void _start(void)
 {
@@ -1205,6 +1266,7 @@ void _start(void)
 	r = test13(); puts_("  [13] depth screen budget .... "); puts_(r ? "PASS" : "FAIL"); puts_("\n"); ok &= r;
 	r = test14(); puts_("  [14] engine patch isolation . "); puts_(r ? "PASS" : "FAIL"); puts_("\n"); ok &= r;
 	r = test15(); puts_("  [15] depth raw pool ......... "); puts_(r ? "PASS" : "FAIL"); puts_("\n"); ok &= r;
+	r = test16(); puts_("  [16] fault containment ..... "); puts_(r ? "PASS" : "FAIL"); puts_("\n"); ok &= r;
 
 	puts_(ok ? "ALL PASS\n" : "SOME FAILED\n");
 	sys_exit(ok ? 0 : 1);

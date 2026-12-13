@@ -141,6 +141,20 @@ typedef struct {
 	uint32_t   ring;	/* how many depths are live, i.e. the size of the ring this
 	                           depth is one of - for the depth badge. Written by the
 	                           host with `transport`. Appended. */
+	/* FAULT CONTAINMENT (all appended, so every field above keeps its offset). */
+	void     (*host_fault)(uint32_t kind, const uint8_t *module, const uint8_t *text);
+	                        /* the HOST's fault service. A depth whose own copy of the
+	                           engine reaches its error screen calls this instead of
+	                           exiting to DOS: the host takes the depth out of the
+	                           ring and hands the machine to the next one. Never
+	                           returns. */
+	uint32_t   down_mask;	/* bit d set: depth d has crashed and is waiting to be
+	                           booted again - for the badge, which draws it red */
+	uint32_t   fault_seq;	/* how many faults the ring has had: the crash key
+	                           cycles through the kinds of fault with it */
+	uint32_t   crash_auth;	/* the ADDRESS of the crash key's one word of authority,
+	                           in host memory - the same reason as key_auth: a held
+	                           key must be one crash, also across a reboot */
 } mtx_depth_params_t;
 
 #endif /* MATRYOSHKA_PARAMS_H */

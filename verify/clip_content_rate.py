@@ -36,7 +36,7 @@ STRIDE = 7               # subsample pixels: enough to catch any real change, ch
 
 def main():
     src = sys.argv[1] if len(sys.argv) > 1 else \
-        os.path.join(os.environ.get("MTX_ROOT", os.path.expanduser("~/Documents/recursive_doom")), "verify/rec-ship-final/cap/video0001.avi")
+        os.path.join(os.environ.get("MTX_ROOT", os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "verify/rec-ship-final/cap/video0001.avi")
     p = subprocess.run(["ffmpeg", "-v", "error", "-i", src,
                         "-pix_fmt", "gray", "-f", "rawvideo", "-"], capture_output=True)
     buf = p.stdout

@@ -226,6 +226,36 @@ int mtx_alive(uint8_t depth)
 	return 1;
 }
 
+int mtx_fault_away(uint8_t next)
+{
+	uint8_t d = mtx_cur;
+
+	if(d == MTX_ROOT_DEPTH || next == d || next >= mtx_max || !mtx_alive(next))
+		return MTX_EBADSLOT;
+
+	/* Finished FIRST: mtx_switch saves the outgoing state (harmless, nobody will
+	   load it) and the scheduler's liveness test is what keeps every later
+	   decision - the ring, the turn order, the transport - from naming it. */
+	mtx_ctx[d].finished = 1;
+	mtx_switch(next);
+
+	for(;;) { }		/* a faulted depth is never resumed */
+}
+
+int mtx_respawn(uint8_t depth, mtx_entry_t entry, void *arg)
+{
+	if(!mtx_pool || depth == MTX_ROOT_DEPTH || depth >= mtx_max)
+		return MTX_EBADSLOT;
+	if(mtx_ctx[depth].used && !mtx_ctx[depth].finished)
+		return MTX_EBADSLOT;	/* a live depth is not respawned under itself */
+
+	mtx_ctx[depth].used     = 1;
+	mtx_ctx[depth].finished = 0;
+	mtx_ctx[depth].depth    = depth;
+	mtx_ctx[depth].esp      = mtx_seed(depth, entry, arg);
+	return MTX_OK;
+}
+
 /* Diagnostics only: lets an engine-side probe assert that a suspended depth's
    saved stack pointer is still sane. Not used by the scheduler itself. */
 void   *mtx_debug_esp(uint8_t depth) { return (depth < mtx_max) ? mtx_ctx[depth].esp : 0; }

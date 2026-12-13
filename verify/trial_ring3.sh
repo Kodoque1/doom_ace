@@ -10,12 +10,12 @@
 #   3. the key still switching (one press -> one line)
 #   4. 0 illegal, 0 DYNX86 throughout
 set -u
-cd "${MTX_ROOT:-$HOME/Documents/recursive_doom}"
+cd "${MTX_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 for p in $(pgrep dosbox); do kill -9 $p 2>/dev/null; done
 
 echo "=== rebuild (abort on failure: a stale binary would make the run meaningless) ==="
-make -C doom_ace/engine build 2>&1 | tail -2 || exit 1
-make -C doom_ace/loader 2>&1 | tail -2 || exit 1
+make -C engine build 2>&1 | tail -2 || exit 1
+make -C loader 2>&1 | tail -2 || exit 1
 python3 verify/mkwadlevels.py | tail -1 || exit 1
 cp verify/levels/level0.wad verify/base/
 

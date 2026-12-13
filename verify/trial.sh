@@ -4,7 +4,7 @@
 # Keeps every trial's db.log / MTX.LOG / LOG.TXT so experiments are comparable.
 set -u
 LABEL="$1"; SECS="${2:-22}"; NOBUILD="${3:-}"
-ROOT="${MTX_ROOT:-$HOME/Documents/recursive_doom}"
+ROOT="${MTX_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 REF="$ROOT/verify/after"
 D="$ROOT/verify/trial-$LABEL"
 
@@ -13,10 +13,10 @@ ln -sf "$REF/DOOM2.EXE" "$D/DOOM2.EXE"
 ln -sf "$REF/DOOM2.WAD" "$D/DOOM2.WAD"
 
 if [ "$NOBUILD" != "--nobuild" ]; then
-  ( cd "$ROOT/doom_ace" && make -C engine >/dev/null 2>&1 && make -C loader >/dev/null 2>&1 ) \
+  ( cd "$ROOT" && make -C engine >/dev/null 2>&1 && make -C loader >/dev/null 2>&1 ) \
     || { echo "BUILD FAILED"; exit 1; }
 fi
-cp "$ROOT/doom_ace/loader/loader.wad" "$D/loader.wad"
+cp "$ROOT/loader/loader.wad" "$D/loader.wad"
 
 "$ROOT/verify/run.sh" "$D" loader.wad "$D/$LABEL" "$SECS" >/dev/null 2>&1
 

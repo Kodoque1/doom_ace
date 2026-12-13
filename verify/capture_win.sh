@@ -3,7 +3,7 @@
 # Runs DOOM2.EXE -file <wad> headless and captures the DOSBox window itself.
 set -u
 WD="$(realpath "$1")"; WAD="$2"; PREFIX="$(realpath -m "$3")"; SECS="${4:-30}"
-DB="$HOME/Downloads/dosbox-staging-linux-x86_64-0.83.0-7b400/dosbox"
+DB="${MTX_DOSBOX:-$(command -v dosbox || echo "$HOME/Downloads/dosbox-staging-linux-x86_64-0.83.0-7b400/dosbox")}"
 DISP=":$((RANDOM%40+140))"
 
 cat > "$WD/run.conf" <<EOF

@@ -133,6 +133,44 @@ typedef struct mtx_host_state {
 	   consume the other child's. */
 	uint32_t              slice_seen[MTX_MAX_DEPTH];
 
+	/* --- mtx_boot.c: FAULT CONTAINMENT. A depth that crashes - its own copy of
+	       the engine reaching the error screen, or the CPU raising an exception
+	       while it runs - is taken out of the ring instead of taking the whole
+	       program to DOS, shown as a blue screen on the walls that show it, and
+	       booted again a few seconds later. Host state: a guest snapshot must not
+	       be able to bring a dead depth back, or forget that it died. --- */
+	uint8_t               down[MTX_MAX_DEPTH];		/* crashed, not yet booted again */
+	uint8_t               gave_up[MTX_MAX_DEPTH];	/* crashed too often in a row */
+	uint8_t               streak[MTX_MAX_DEPTH];	/* crashes without a stable run between */
+	uint32_t              fault_kind[MTX_MAX_DEPTH];
+	uint32_t              fault_bios[MTX_MAX_DEPTH];	/* BIOS tick it died at */
+	uint32_t              respawn_at[MTX_MAX_DEPTH];	/* BIOS tick to boot it again */
+	uint32_t              fault_frames[MTX_MAX_DEPTH];	/* its own frame count at death */
+	uint32_t              fault_count[MTX_MAX_DEPTH];
+	uint32_t              fault_total;
+	uint32_t              reboots;
+	uint32_t              crash_key;		/* the crash key's authority word */
+	uint8_t               fault_module[MTX_MAX_DEPTH][12];
+	uint8_t               fault_text[MTX_MAX_DEPTH][72];
+
+	/* The CPU-exception path's scratch. The DPMI handler is assembly running on
+	   the DPMI host's stack (engine/asm.S, mtx_exc_*), so it reaches this block
+	   through ONE pointer and fixed offsets - the layout is asserted in
+	   mtx_boot.c, keep the two in step. */
+	struct {
+		uint32_t armed;			/*  0: the host is up; 0 = chain everything */
+		uint32_t cur_addr;		/*  4: &mtx_hs.cur (a byte) */
+		uint32_t idx;			/*  8: which handler fired (0..3) */
+		uint32_t eip;			/* 12: where the depth faulted */
+		uint32_t err;			/* 16: the exception's error code */
+		uint32_t esp;			/* 20: the depth's ESP at the fault */
+		uint32_t landing;		/* 24: mtx_exc_landing */
+		uint32_t land_esp[MTX_MAX_DEPTH];	/* 28: a stack to land on, per depth */
+		uint32_t old_off[4];	/* 28 + 4*MTX_MAX_DEPTH: the handlers chained to */
+		uint32_t old_sel[4];
+		uint32_t hits;
+	} exc;
+
 	/* --- mtx_boot.c: hook-isolation probe. A patch site the engine registered,
 	       the byte that was there, and what depth 1 wrote. Host state, so a guest
 	       snapshot cannot cover the evidence of its own test. --- */

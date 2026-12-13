@@ -6,10 +6,10 @@ NEEDLES = [b"w_wad.c", b"w_uad.c", b"z_zone.c", b"Z_CT at", b"Z_ChangeTag"]
 FILES = [
     "verify/base/DOOM2.EXE",
     "verify/after/DOOM2.EXE",
-    "doom_ace/engine/code.bin",
-    "doom_ace/engine/code.lmp",
-    "doom_ace/loader/loader.wad",
-    "doom_ace/loader/loader.l1",
+    "engine/code.bin",
+    "engine/code.lmp",
+    "loader/loader.wad",
+    "loader/loader.l1",
     "verify/levels/level1.wad",
 ]
 

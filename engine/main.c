@@ -474,6 +474,10 @@ void bluescreen()
 	if(!error_module)
 		error_module = "idtech1.";
 
+	// matryoshka: in a nested depth the host takes the crash instead of DOS, and
+	// this does not return; in the root it does, and the error screen goes on
+	mtx_engine_fault_soft(error_module, text);
+
 	if(error_module[0] == 0)
 	{
 		*((uint8_t*)0x0003FE40 + doom_code_segment) = 0x53;

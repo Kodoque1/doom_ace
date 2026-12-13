@@ -6,9 +6,9 @@
 # At a 1-frame slice, which is the regime that needs the saving: every frame is a
 # switch, so the snapshot is copied (or compared) at the frame rate.
 set -u
-ROOT="${MTX_ROOT:-$HOME/Documents/recursive_doom}"
+ROOT="${MTX_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 LABEL="$1"
-SRC="$ROOT/doom_ace/nested/dos_state.c"
+SRC="$ROOT/nested/dos_state.c"
 
 python3 - "$SRC" "$2" <<'PY'
 import sys

@@ -288,6 +288,98 @@ hook_masked_range_draw:
 	ret
 
 //
+// matryoshka: CPU exceptions inside a nested depth (DPMI 0.9 exception handlers).
+//
+// The DPMI host calls a handler with a far return to itself on top of a 32-bit
+// exception frame, on ITS locked stack:
+//   +0 return EIP, +4 return CS, +8 error code, +12 EIP, +16 CS, +20 EFLAGS,
+//   +24 ESP, +28 SS   (each stub pushes two words first: +8 on all of these)
+// If a nested depth was running, the frame is rewritten so the "return" lands in
+// mtx_exc_landing on a clean stack of that depth, and the host takes the depth out
+// of the ring from there. Anything else - the root, the host not up yet - goes to
+// the handler that was installed before, exactly as if this one did not exist.
+// The scratch block is mtx_hs.exc, reached through mtx_exc_ptr; its layout is
+// asserted in mtx_boot.c.
+//
+.global mtx_exc_h0, mtx_exc_h6, mtx_exc_hd, mtx_exc_he, mtx_exc_landing
+mtx_exc_h0:
+	push	$0
+	push	$0
+	jmp	mtx_exc_common
+mtx_exc_h6:
+	push	$1
+	push	$0
+	jmp	mtx_exc_common
+mtx_exc_hd:
+	push	$2
+	push	$0
+	jmp	mtx_exc_common
+mtx_exc_he:
+	push	$3
+	push	$0
+mtx_exc_common:
+	push	%eax
+	push	%ebx
+	push	%ecx
+	// +0 ecx, +4 ebx, +8 eax, +12 pad, +16 idx, +20 ret EIP, +24 ret CS,
+	// +28 err, +32 EIP, +36 CS, +40 EFLAGS, +44 ESP, +48 SS
+	mov	mtx_exc_ptr,%ebx
+	test	%ebx,%ebx
+	jz	mtx_exc_chain
+	cmpl	$0,0(%ebx)
+	je	mtx_exc_chain
+	mov	4(%ebx),%eax
+	movzbl	(%eax),%eax		// the depth that was running
+	test	%eax,%eax
+	jz	mtx_exc_chain		// the root: not ours to contain
+	cmp	$12,%eax
+	jae	mtx_exc_chain
+	mov	16(%esp),%ecx
+	mov	%ecx,8(%ebx)		// idx
+	mov	32(%esp),%ecx
+	mov	%ecx,12(%ebx)		// EIP
+	mov	28(%esp),%ecx
+	mov	%ecx,16(%ebx)		// error code
+	mov	44(%esp),%ecx
+	mov	%ecx,20(%ebx)		// ESP
+	incl	108(%ebx)		// hits
+	mov	24(%ebx),%ecx
+	mov	%ecx,32(%esp)		// resume in mtx_exc_landing ...
+	mov	28(%ebx,%eax,4),%ecx
+	mov	%ecx,44(%esp)		// ... on a clean stack of the dead depth
+	andl	$0xFFFFFEFF,40(%esp)	// no single-step
+	pop	%ecx
+	pop	%ebx
+	pop	%eax
+	add	$8,%esp
+	lret
+mtx_exc_chain:
+	mov	16(%esp),%ecx		// idx
+	mov	mtx_exc_ptr,%ebx
+	test	%ebx,%ebx
+	jz	mtx_exc_none
+	mov	76(%ebx,%ecx,4),%eax	// old offset
+	mov	%eax,12(%esp)
+	mov	92(%ebx,%ecx,4),%eax	// old selector
+	test	%eax,%eax
+	jz	mtx_exc_none
+	mov	%eax,16(%esp)
+	pop	%ecx
+	pop	%ebx
+	pop	%eax
+	lret				// "returns" into the old handler, frame untouched
+mtx_exc_none:
+	pop	%ecx
+	pop	%ebx
+	pop	%eax
+	add	$8,%esp
+	lret				// nothing to chain to: back to the host's default
+mtx_exc_landing:
+	cld
+	call	mtx_exc_landed		// never returns
+1:	jmp	1b
+
+//
 // I_Error hook
 .global hook_bluescreen
 hook_bluescreen:

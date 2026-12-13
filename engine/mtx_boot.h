@@ -97,6 +97,10 @@ void mtx_screen_paint(void);
 // engine's init branches on this, so it must be the same answer the allocator
 // gets - hence one function, used by both.
 uint8_t mtx_engine_depth(void);
+/* Called first by bluescreen() in every copy of the engine: in a nested depth it
+   hands the crash to the host and does not return (see FAULT CONTAINMENT in
+   mtx_boot.c). */
+void mtx_engine_fault_soft(const uint8_t *module, const uint8_t *text);
 
 // The raw pool the calling code allocates from (see mtx_raw.h), for diagnostics
 // that need the pool's own account of what it did.

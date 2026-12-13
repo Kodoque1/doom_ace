@@ -7,7 +7,7 @@
 # startup notice, captures the DOSBox window and saves DOS stdout to LOG.TXT.
 set -u
 WD="$(realpath "$1")"; WAD="$2"; PREFIX="$(realpath -m "$3")"; SECS="${4:-22}"
-DB="$HOME/Downloads/dosbox-staging-linux-x86_64-0.83.0-7b400/dosbox"
+DB="${MTX_DOSBOX:-$(command -v dosbox || echo "$HOME/Downloads/dosbox-staging-linux-x86_64-0.83.0-7b400/dosbox")}"
 DISP=":$((RANDOM%40+150))"
 
 cat > "$WD/run.conf" <<EOF

@@ -21,7 +21,7 @@
 # The same ratio ALSO verifies the divisor patch: if the patch really moved the guest's
 # clock, the patched run advances ~3x more gametics per frame.
 set -u
-ROOT="${MTX_ROOT:-$HOME/Documents/recursive_doom}"; V="$ROOT/verify"
+ROOT="${MTX_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"; V="$ROOT/verify"; export MTX_ROOT="$ROOT"
 SECS="${SECS:-45}"
 OUT="$V/gametic_probe.out"
 : > "$OUT"
@@ -34,17 +34,17 @@ say "gametic_probe: building the engine with the gametic log line, then regenera
 # silently executes the PREVIOUS engine: measured, a log line added to mtx_boot.c did not
 # appear in the run at all (loader.wad mtime 18:15 vs code.lmp 19:04), which looks exactly
 # like "the change had no effect".
-( cd "$ROOT/doom_ace" && make -C engine >/dev/null 2>&1 ) || { say "ENGINE BUILD FAILED"; exit 1; }
-( cd "$ROOT/doom_ace" && make -C loader >/dev/null 2>&1 ) || { say "LOADER BUILD FAILED"; exit 1; }
+( cd "$ROOT" && make -C engine >/dev/null 2>&1 ) || { say "ENGINE BUILD FAILED"; exit 1; }
+( cd "$ROOT" && make -C loader >/dev/null 2>&1 ) || { say "LOADER BUILD FAILED"; exit 1; }
 ( cd "$ROOT" && python3 verify/mkwadlevels.py --iwad "$V/after/DOOM2.WAD" \
-    --loader doom_ace/loader/loader.wad --out verify/levels >/dev/null ) || { say "LEVEL WAD BUILD FAILED"; exit 1; }
+    --loader loader/loader.wad --out verify/levels >/dev/null ) || { say "LEVEL WAD BUILD FAILED"; exit 1; }
 say "built."
 
 # Re-apply the 2-byte divisor patch to a FRESH copy - the rebuild just replaced the image,
 # so the old after-fast copy is stale and must not be reused.
 python3 - <<'PY' | tee -a "$OUT"
 import os
-R = os.environ.get("MTX_ROOT", "/home/kodoque/Documents/recursive_doom")
+R = os.environ["MTX_ROOT"]
 src = f"{R}/verify/after/DOOM2.EXE"
 d = bytearray(open(src, "rb").read())
 off = 0x25fd

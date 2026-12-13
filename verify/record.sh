@@ -27,20 +27,20 @@
 set -u
 LABEL="${1:-clip}"; SECS="${2:-20}"; NOBUILD="${3:-}"
 SWITCHES="${MTX_SWITCHES:-1}"
-ROOT="${MTX_ROOT:-$HOME/Documents/recursive_doom}"
+ROOT="${MTX_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 REF="${MTX_REF:-$ROOT/verify/after}"   # MTX_REF picks a variant game image
 D="$ROOT/verify/rec-$LABEL"
-DB="$HOME/Downloads/dosbox-staging-linux-x86_64-0.83.0-7b400/dosbox"
+DB="${MTX_DOSBOX:-$(command -v dosbox || echo "$HOME/Downloads/dosbox-staging-linux-x86_64-0.83.0-7b400/dosbox")}"
 DISP=":$((RANDOM%40+150))"
 
 if [ "$NOBUILD" != "--nobuild" ]; then
-  ( cd "$ROOT/doom_ace" && make -C engine >/dev/null 2>&1 && make -C loader >/dev/null 2>&1 ) \
+  ( cd "$ROOT" && make -C engine >/dev/null 2>&1 && make -C loader >/dev/null 2>&1 ) \
     || { echo "BUILD FAILED"; exit 1; }
   # AFTER the build, never before: the level WADs carry a COPY of the exploit
   # lumps, so a rebuild makes them stale and they would silently test the
   # previous engine.
   ( cd "$ROOT" && python3 verify/mkwadlevels.py --iwad "$REF/DOOM2.WAD" \
-      --loader doom_ace/loader/loader.wad --out verify/levels ${MTX_LEVELARGS:-} >/dev/null ) \
+      --loader loader/loader.wad --out verify/levels ${MTX_LEVELARGS:-} >/dev/null ) \
     || { echo "LEVEL WAD BUILD FAILED"; exit 1; }
 fi
 

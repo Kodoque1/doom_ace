@@ -20,17 +20,17 @@
 # Builds engine AND loader (the level WADs are packed from loader.wad - building only the
 # engine leaves the game running the PREVIOUS engine, which looks exactly like "no effect").
 set -u
-ROOT="${MTX_ROOT:-$HOME/Documents/recursive_doom}"; V="$ROOT/verify"
+ROOT="${MTX_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"; V="$ROOT/verify"
 SECS="${SECS:-45}"
 OUT="$V/clock_probe.out"
 : > "$OUT"
 say() { echo "$@" | tee -a "$OUT"; }
 
 say "building engine + loader, then regenerating the level WADs"
-( cd "$ROOT/doom_ace" && make -C engine >/dev/null 2>&1 ) || { say "ENGINE BUILD FAILED"; exit 1; }
-( cd "$ROOT/doom_ace" && make -C loader >/dev/null 2>&1 ) || { say "LOADER BUILD FAILED"; exit 1; }
+( cd "$ROOT" && make -C engine >/dev/null 2>&1 ) || { say "ENGINE BUILD FAILED"; exit 1; }
+( cd "$ROOT" && make -C loader >/dev/null 2>&1 ) || { say "LOADER BUILD FAILED"; exit 1; }
 ( cd "$ROOT" && python3 verify/mkwadlevels.py --iwad "$V/after/DOOM2.WAD" \
-    --loader doom_ace/loader/loader.wad --out verify/levels >/dev/null ) || { say "WAD BUILD FAILED"; exit 1; }
+    --loader loader/loader.wad --out verify/levels >/dev/null ) || { say "WAD BUILD FAILED"; exit 1; }
 say "built."
 
 MTX_REF="$ROOT/verify/after" "$V/fps_probe.sh" clock "$SECS" >/dev/null 2>&1

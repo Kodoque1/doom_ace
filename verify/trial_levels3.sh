@@ -16,12 +16,12 @@
 #      whose screen surface was never planted)
 #   5. any illegal read or DYNX86
 set -u
-cd "${MTX_ROOT:-$HOME/Documents/recursive_doom}"
+cd "${MTX_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 for p in $(pgrep dosbox); do kill -9 $p 2>/dev/null; done
 
 echo "=== rebuild (abort on failure: a stale binary makes the run meaningless) ==="
-make -C doom_ace/engine build 2>&1 | tail -2 || exit 1
-make -C doom_ace/loader 2>&1 | tail -2 || exit 1
+make -C engine build 2>&1 | tail -2 || exit 1
+make -C loader 2>&1 | tail -2 || exit 1
 python3 verify/mkwadlevels.py | tail -1 || exit 1
 
 # The level WADs must be regenerated AFTER the loader, or they carry the previous

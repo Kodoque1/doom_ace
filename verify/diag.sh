@@ -1,7 +1,7 @@
 #!/bin/bash
 set -u
-WD="${MTX_ROOT:-$HOME/Documents/recursive_doom}/verify/base"
-DB="$HOME/Downloads/dosbox-staging-linux-x86_64-0.83.0-7b400/dosbox"
+WD="${MTX_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}/verify/base"
+DB="${MTX_DOSBOX:-$(command -v dosbox || echo "$HOME/Downloads/dosbox-staging-linux-x86_64-0.83.0-7b400/dosbox")}"
 DISP=":93"
 pkill -f "Xvfb $DISP" 2>/dev/null
 Xvfb "$DISP" -screen 0 1024x768x24 >/dev/null 2>&1 & XP=$!

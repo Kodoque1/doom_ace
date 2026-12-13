@@ -2,10 +2,10 @@
 # record-test.sh - can DOSBox Staging record a movie, headless, under Xvfb?
 # Reuses the staged trial dir so the WAD/EXE are already in place.
 set -u
-ROOT="${MTX_ROOT:-$HOME/Documents/recursive_doom}"
+ROOT="${MTX_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 D="$ROOT/verify/rec-test"
 SRC="$ROOT/verify/trial-doomscr"
-DB="$HOME/Downloads/dosbox-staging-linux-x86_64-0.83.0-7b400/dosbox"
+DB="${MTX_DOSBOX:-$(command -v dosbox || echo "$HOME/Downloads/dosbox-staging-linux-x86_64-0.83.0-7b400/dosbox")}"
 DISP=":$((RANDOM%40+150))"
 CAP="$D/capture"
 
@@ -13,7 +13,7 @@ mkdir -p "$D" "$CAP"
 for f in DOOM2.EXE DOOM2.WAD loader.wad; do
   [ -e "$SRC/$f" ] && ln -sf "$(realpath "$SRC/$f")" "$D/$f"
 done
-cp "$ROOT/doom_ace/loader/loader.wad" "$D/loader.wad"
+cp "$ROOT/loader/loader.wad" "$D/loader.wad"
 
 cat > "$D/run.conf" <<EOF
 [sdl]

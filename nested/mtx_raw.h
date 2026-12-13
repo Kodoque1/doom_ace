@@ -63,6 +63,9 @@ typedef struct {
 } mtx_raw_t;
 
 void     mtx_raw_init(mtx_raw_t *p, void *mem, uint32_t size);
+/* Empty the pool in place (same memory, every counter back to zero): for a depth
+   that is booted again after a fault. Everything it handed out is forgotten. */
+void     mtx_raw_reset(mtx_raw_t *p);
 void    *mtx_raw_alloc(mtx_raw_t *p, uint32_t size);
 void    *mtx_raw_realloc(mtx_raw_t *p, void *ptr, uint32_t size);
 void     mtx_raw_free(mtx_raw_t *p, void *ptr);

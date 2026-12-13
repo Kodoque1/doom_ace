@@ -14,10 +14,10 @@
 #                           speed, and no amount of engine work will fix that
 set -u
 SECS="${1:-20}"
-ROOT="${MTX_ROOT:-$HOME/Documents/recursive_doom}"
+ROOT="${MTX_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 REF="$ROOT/verify/after"
 D="$ROOT/verify/rec-plain"
-DB="$HOME/Downloads/dosbox-staging-linux-x86_64-0.83.0-7b400/dosbox"
+DB="${MTX_DOSBOX:-$(command -v dosbox || echo "$HOME/Downloads/dosbox-staging-linux-x86_64-0.83.0-7b400/dosbox")}"
 DISP=":$((RANDOM%40+150))"
 
 pkill -x dosbox 2>/dev/null; pkill -x Xvfb 2>/dev/null; sleep 1

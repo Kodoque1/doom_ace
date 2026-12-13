@@ -68,6 +68,10 @@ uint32_t mtx_dos_hook_count(void);
 /* The callbacks to pass into mtx_init(). */
 void mtx_dos_save_state(mtx_context_t *outgoing);
 void mtx_dos_load_state(mtx_context_t *incoming);
+/* Forget a depth's snapshot: the next load seeds it from the live state again,
+   exactly as at its first entry. For a depth that is being respawned after a
+   fault - its old snapshot describes an instance that no longer exists. */
+void mtx_dos_forget(uint8_t depth);
 
 /*
  * Copyless accounting, for the caller to report rather than guess: what the last

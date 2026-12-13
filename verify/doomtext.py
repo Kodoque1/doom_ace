@@ -3,7 +3,7 @@ import struct, sys
 from PIL import Image
 
 import os
-WAD = os.environ.get("MTX_IWAD", os.path.join(os.environ.get("MTX_ROOT", os.path.expanduser("~/Documents/recursive_doom")), "verify/after/DOOM2.WAD"))
+WAD = os.environ.get("MTX_IWAD", os.path.join(os.environ.get("MTX_ROOT", os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "verify/after/DOOM2.WAD"))
 
 def lumps(path):
     d = open(path, "rb").read()

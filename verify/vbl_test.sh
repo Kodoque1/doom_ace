@@ -24,7 +24,7 @@
 #
 # Stock runs before and after: host load drifts within a session.
 set -u
-ROOT="${MTX_ROOT:-$HOME/Documents/recursive_doom}"; V="$ROOT/verify"
+ROOT="${MTX_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"; V="$ROOT/verify"
 SECS="${SECS:-45}"
 OUT="$V/vbl_test.out"
 : > "$OUT"
